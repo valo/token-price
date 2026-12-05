@@ -1,7 +1,7 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-from flask import Flask, request
+from flask import Flask, jsonify, request
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 from prometheus_client import make_wsgi_app
 
@@ -11,6 +11,7 @@ import sys
 import logging
 import os
 from brownie import project, network
+from scripts.rpc_rate_limit import RpcRateLimitError, install_rpc_rate_limit
 
 log_level = os.environ.get('LOGLEVEL', 'INFO').upper()
 logging.basicConfig(level=log_level)
@@ -20,12 +21,17 @@ logging.getLogger("urllib3.connectionpool").setLevel(logging.WARNING)
 logging.getLogger("web3.providers.HTTPProvider").setLevel(logging.WARNING)
 logging.getLogger("web3.RequestManager").setLevel(logging.WARNING)
 
+install_rpc_rate_limit()
 p = project.load()
 network.connect(os.environ.get('NETWORK', 'ethereum'))
 sys.modules["brownie"].interface = p.interface
 
 from scripts.utils import priceOf, priceOf1InchPair, priceOfUniPair, priceOfCurveLPToken, priceOfCurvePool, homoraV2PositionSize, glpPrice, glpWeight, glpRewards, price_unknown_token, chainlink_oracle_price
 from scripts.the_graph import pairStats
+
+@app.errorhandler(RpcRateLimitError)
+def rpc_capacity_unavailable(error):
+  return jsonify(error=str(error)), 503, {'Retry-After': str(error.retry_after)}
 
 @app.route('/price/<address>')
 def unknown_price(address):

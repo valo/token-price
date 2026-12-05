@@ -10,6 +10,7 @@ from requests.exceptions import HTTPError
 from . import master_chef
 from . import staking_rewards
 from .utils import priceOf, priceOfUniPair, priceOfCurveLPToken, priceOfCurvePool, price_unknown_token
+from .rpc_rate_limit import RpcRateLimitError
 
 NETWORK = os.environ.get("NETWORK", "ethereum")
 
@@ -161,5 +162,17 @@ def update_metrics():
 
     time.sleep(int(os.environ.get('METRICS_SLEEP_SEC', 15)))
 
+def _run_metrics():
+  while True:
+    try:
+      update_metrics()
+      return
+    except RpcRateLimitError as e:
+      # Network modules create contracts before update_metrics enters its loop.
+      # A throttled import must not permanently stop the metrics thread.
+      delay = max(int(os.environ.get('METRICS_SLEEP_SEC', 15)), e.retry_after)
+      print(f"RPC capacity unavailable while initializing metrics; retrying in {delay}s")
+      time.sleep(delay)
+
 def run():
-  threading.Thread(target=update_metrics, name="Metrics", daemon=True).start()
+  threading.Thread(target=_run_metrics, name="Metrics", daemon=True).start()
